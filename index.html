@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Double Pendulum</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a0a; display: flex; flex-direction: column; align-items: center; min-height: 100vh; font-family: -apple-system, sans-serif; color: #ccc; }
+h1 { margin: 20px 0 5px; font-size: 1.4rem; color: #eee; }
+p.sub { font-size: 0.85rem; color: #666; margin-bottom: 10px; }
+canvas { border-radius: 8px; cursor: pointer; }
+.controls { display: flex; gap: 16px; margin: 12px 0; flex-wrap: wrap; justify-content: center; }
+.controls label { font-size: 0.8rem; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.controls input[type=range] { width: 100px; }
+button { background: #222; color: #ccc; border: 1px solid #444; padding: 6px 16px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; }
+button:hover { background: #333; }
+</style>
+</head>
+<body>
+<h1>🎯 Double Pendulum</h1>
+<p class="sub">Chaotic motion — click to reset with random angles</p>
+<canvas id="c"></canvas>
+<div class="controls">
+  <label>Gravity <input type="range" id="gSlider" min="1" max="30" value="10"><span id="gVal">9.8</span></label>
+  <label>Trail <input type="range" id="tSlider" min="0" max="500" value="200"><span id="tVal">200</span></label>
+  <label>Damping <input type="range" id="dSlider" min="900" max="1000" value="1000"><span id="dVal">1.000</span></label>
+  <button id="resetBtn">Reset</button>
+  <button id="pauseBtn">Pause</button>
+</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = Math.min(window.innerWidth - 20, 700);
+const H = W;
+canvas.width = W; canvas.height = H;
+
+const ox = W / 2, oy = H * 0.3;
+
+let g = 9.8, damping = 1.0, maxTrail = 200;
+let L1 = W * 0.18, L2 = W * 0.18;
+let m1 = 15, m2 = 15;
+let a1, a2, v1, v2;
+let trail = [];
+let paused = false;
+
+function init() {
+  a1 = Math.PI * (0.5 + Math.random() * 0.8);
+  a2 = Math.PI * (0.5 + Math.random() * 0.8);
+  v1 = 0; v2 = 0;
+  trail = [];
+}
+init();
+
+// RK4 integration for accuracy
+function derivs(a1, a2, v1, v2) {
+  const da = a1 - a2;
+  const den1 = (2*m1 + m2 - m2*Math.cos(2*da));
+  const den2 = den1;
+  const acc1 = (-g*(2*m1+m2)*Math.sin(a1) - m2*g*Math.sin(a1-2*a2) - 2*Math.sin(da)*m2*(v2*v2*L2+v1*v1*L1*Math.cos(da))) / (L1*den1);
+  const acc2 = (2*Math.sin(da)*(v1*v1*L1*(m1+m2)+g*(m1+m2)*Math.cos(a1)+v2*v2*L2*m2*Math.cos(da))) / (L2*den2);
+  return [v1, v2, acc1, acc2];
+}
+
+function step(dt) {
+  const k1 = derivs(a1, a2, v1, v2);
+  const k2 = derivs(a1+dt/2*k1[0], a2+dt/2*k1[1], v1+dt/2*k1[2], v2+dt/2*k1[3]);
+  const k3 = derivs(a1+dt/2*k2[0], a2+dt/2*k2[1], v1+dt/2*k2[2], v2+dt/2*k2[3]);
+  const k4 = derivs(a1+dt*k3[0], a2+dt*k3[1], v1+dt*k3[2], v2+dt*k3[3]);
+  a1 += dt/6*(k1[0]+2*k2[0]+2*k3[0]+k4[0]);
+  a2 += dt/6*(k1[1]+2*k2[1]+2*k3[1]+k4[1]);
+  v1 += dt/6*(k1[2]+2*k2[2]+2*k3[2]+k4[2]);
+  v2 += dt/6*(k1[3]+2*k2[3]+2*k3[3]+k4[3]);
+  v1 *= damping; v2 *= damping;
+}
+
+function draw() {
+  ctx.fillStyle = 'rgba(10,10,10,0.3)';
+  ctx.fillRect(0, 0, W, H);
+
+  const x1 = ox + L1 * Math.sin(a1);
+  const y1 = oy + L1 * Math.cos(a1);
+  const x2 = x1 + L2 * Math.sin(a2);
+  const y2 = y1 + L2 * Math.cos(a2);
+
+  // Trail
+  trail.push({x: x2, y: y2});
+  if (trail.length > maxTrail) trail.splice(0, trail.length - maxTrail);
+
+  if (trail.length > 1) {
+    for (let i = 1; i < trail.length; i++) {
+      const t = i / trail.length;
+      ctx.beginPath();
+      ctx.moveTo(trail[i-1].x, trail[i-1].y);
+      ctx.lineTo(trail[i].x, trail[i].y);
+      ctx.strokeStyle = `hsla(${(i*1.5) % 360}, 80%, 60%, ${t * 0.8})`;
+      ctx.lineWidth = t * 2.5;
+      ctx.stroke();
+    }
+  }
+
+  // Rods
+  ctx.beginPath();
+  ctx.moveTo(ox, oy); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.strokeStyle = '#888'; ctx.lineWidth = 2; ctx.stroke();
+
+  // Pivot
+  ctx.beginPath(); ctx.arc(ox, oy, 4, 0, Math.PI*2);
+  ctx.fillStyle = '#555'; ctx.fill();
+
+  // Bobs
+  ctx.beginPath(); ctx.arc(x1, y1, m1, 0, Math.PI*2);
+  ctx.fillStyle = '#4af'; ctx.fill();
+  ctx.beginPath(); ctx.arc(x2, y2, m2, 0, Math.PI*2);
+  ctx.fillStyle = '#f64'; ctx.fill();
+}
+
+function loop() {
+  if (!paused) {
+    for (let i = 0; i < 4; i++) step(0.05);
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+
+// Controls
+const gSlider = document.getElementById('gSlider');
+const tSlider = document.getElementById('tSlider');
+const dSlider = document.getElementById('dSlider');
+gSlider.oninput = () => { g = gSlider.value * 0.98; document.getElementById('gVal').textContent = g.toFixed(1); };
+tSlider.oninput = () => { maxTrail = +tSlider.value; document.getElementById('tVal').textContent = maxTrail; };
+dSlider.oninput = () => { damping = dSlider.value / 1000; document.getElementById('dVal').textContent = damping.toFixed(3); };
+
+canvas.onclick = init;
+document.getElementById('resetBtn').onclick = init;
+document.getElementById('pauseBtn').onclick = () => {
+  paused = !paused;
+  document.getElementById('pauseBtn').textContent = paused ? 'Play' : 'Pause';
+};
+</script>
+</body>
+</html>
